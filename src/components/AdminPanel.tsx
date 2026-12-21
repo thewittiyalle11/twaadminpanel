@@ -37,6 +37,7 @@ import Image from 'next/image';
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   adminApi,
+  listProductsFromRestApi,
   type Banner,
   type Category,
   type Customer,
@@ -120,11 +121,8 @@ export default function AdminPanel() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      fetch('/api/admin/session')
-        .then(async (response) => {
-          const result = (await response.json()) as { authenticated?: boolean };
-          setAuthenticated(response.ok && Boolean(result.authenticated));
-        })
+      adminApi.session()
+        .then((result) => setAuthenticated(result.authenticated))
         .catch(() => setAuthenticated(false))
         .finally(() => setCheckingSession(false));
     }, 0);
@@ -141,7 +139,7 @@ export default function AdminPanel() {
           break;
         case 'products': {
           const [productRows, categoryRows] = await Promise.all([
-            adminApi.products(),
+            listProductsFromRestApi(),
             adminApi.categories(),
           ]);
           setProducts(productRows);
@@ -190,7 +188,12 @@ export default function AdminPanel() {
   }, [notice]);
 
   async function signOut() {
-    await fetch('/api/admin/session', { method: 'DELETE' });
+    try {
+      await adminApi.logout();
+    } catch (logoutError) {
+      setError(logoutError instanceof Error ? logoutError.message : 'Unable to sign out.');
+      return;
+    }
     setAuthenticated(false);
     setAnalytics(null);
     setProducts([]);
@@ -1113,16 +1116,11 @@ function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void }) {
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch('/api/admin/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: String(form.get('username') ?? ''),
-          password: String(form.get('password') ?? ''),
-        }),
+      const result = await adminApi.login({
+        username: String(form.get('username') ?? ''),
+        password: String(form.get('password') ?? ''),
       });
-      const result = (await response.json()) as { message?: string; authenticated?: boolean };
-      if (!response.ok) throw new Error(result.message || 'Unable to sign in.');
+      if (!result.authenticated) throw new Error('Unable to sign in.');
       onAuthenticated();
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'Unable to sign in.');

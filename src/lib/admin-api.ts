@@ -1,3 +1,5 @@
+import { ApiClientError, apiFetch as request } from '@/lib/api-client';
+
 export type Section = 'overview' | 'products' | 'orders' | 'customers' | 'content';
 export type OrderStatus =
   | 'pending'
@@ -107,39 +109,29 @@ export interface SalesAnalytics {
   revenueByCategory: { category: string; revenue: number }[];
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const localPath = path.startsWith('/admin') ? `/api${path}` : `/api/public${path}`;
-  const response = await fetch(localPath, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-  });
-
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const body = (await response.json()) as { message?: string };
-      message = body.message || message;
-    } catch {
-      // Some API errors do not include a JSON body.
-    }
-    throw new Error(message);
-  }
-
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+export interface AdminSession {
+  authenticated: boolean;
 }
 
 function jsonBody(value: unknown): Pick<RequestInit, 'body'> {
   return { body: JSON.stringify(value) };
 }
 
+export async function listProductsFromRestApi(): Promise<Product[]> {
+  const response = await request<Product[]>('/admin/products');
+  if (!Array.isArray(response)) {
+    throw new ApiClientError('Admin products API returned data in an unexpected format.', 502);
+  }
+  return response;
+}
+
 export const adminApi = {
+  session: () => request<AdminSession>('/admin/session'),
+  login: (input: { username: string; password: string }) =>
+    request<AdminSession>('/admin/session', { method: 'POST', ...jsonBody(input) }),
+  logout: () => request<AdminSession>('/admin/session', { method: 'DELETE' }),
   analytics: () => request<SalesAnalytics>('/admin/analytics/sales'),
-  categories: () => request<Category[]>('/categories'),
-  products: () => request<Product[]>('/admin/products'),
+  categories: () => request<Category[]>('/public/categories'),
   createProduct: (input: CreateProductInput) =>
     request<Product>('/admin/products', { method: 'POST', ...jsonBody(input) }),
   updateProduct: (id: string, input: Partial<Product>) =>
@@ -167,21 +159,21 @@ export const adminApi = {
     request<Customer>(`/admin/users/${id}`, { method: 'PATCH', ...jsonBody(input) }),
   deleteCustomer: (id: string) =>
     request<void>(`/admin/users/${id}`, { method: 'DELETE' }),
-  banners: () => request<Banner[]>('/banners'),
+  banners: () => request<Banner[]>('/public/banners'),
   createBanner: (input: Omit<Banner, 'id'>) =>
     request<Banner>('/admin/banners', { method: 'POST', ...jsonBody(input) }),
   updateBanner: (id: string, input: Partial<Banner>) =>
     request<Banner>(`/admin/banners/${id}`, { method: 'PATCH', ...jsonBody(input) }),
   deleteBanner: (id: string) =>
     request<void>(`/admin/banners/${id}`, { method: 'DELETE' }),
-  testimonials: () => request<Testimonial[]>('/testimonials'),
+  testimonials: () => request<Testimonial[]>('/public/testimonials'),
   createTestimonial: (input: Omit<Testimonial, 'id'>) =>
     request<Testimonial>('/admin/testimonials', { method: 'POST', ...jsonBody(input) }),
   updateTestimonial: (id: string, input: Partial<Testimonial>) =>
     request<Testimonial>(`/admin/testimonials/${id}`, { method: 'PATCH', ...jsonBody(input) }),
   deleteTestimonial: (id: string) =>
     request<void>(`/admin/testimonials/${id}`, { method: 'DELETE' }),
-  socialSettings: () => request<SocialSettings>('/settings/social'),
+  socialSettings: () => request<SocialSettings>('/public/settings/social'),
   updateSocialSettings: (input: SocialSettings) =>
     request<SocialSettings>('/admin/settings/social', {
       method: 'PATCH',
